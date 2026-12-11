@@ -1,7 +1,7 @@
 # app-ec2 スタック: image-builder スタックが作成した AMI から EC2 インスタンスを 1 台起動する。
 #
 # 入力:
-#   AMI          このアカウントが所有する最新の AMI。タグ Project=rhel10-poc、名前 rhel10-poc-* で検索
+#   AMI          このアカウントが所有する最新の AMI。タグ Project=rhel10-poc と Role=online、名前 rhel10-poc-online-* で検索
 #                （image-builder のパイプラインが作成）
 #   サブネット、SG  image-builder スタックが SSM パラメータストアに書き込んだ値
 #
@@ -17,8 +17,13 @@ data "aws_ami" "latest" {
   }
 
   filter {
+    name   = "tag:Role"
+    values = ["online"]
+  }
+
+  filter {
     name   = "name"
-    values = ["rhel10-poc-*"]
+    values = ["rhel10-poc-online-*"]
   }
 }
 

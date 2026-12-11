@@ -19,27 +19,32 @@ mock_provider "aws" {
   }
 }
 
-run "component_document_is_valid" {
+run "component_documents_are_valid" {
   command = plan
 
   assert {
-    condition     = yamldecode(file("${path.root}/../../components/rhel10-baseline.yaml")).name == "rhel10-baseline"
-    error_message = "コンポーネントの name が想定と異なる"
+    condition = alltrue([
+      for key in keys(local.components) :
+      yamldecode(file("${path.root}/../../components/${key}.yaml")).name == key
+    ])
+    error_message = "コンポーネントの name がファイル名と異なる"
   }
 
   assert {
-    condition     = contains([for p in yamldecode(file("${path.root}/../../components/rhel10-baseline.yaml")).phases : p.name], "build")
-    error_message = "build フェーズがない"
+    condition = alltrue([
+      for key in keys(local.components) :
+      toset([for p in yamldecode(file("${path.root}/../../components/${key}.yaml")).phases : p.name if length(p.steps) > 0]) == toset(["build", "test"])
+    ])
+    error_message = "ステップを持つ build と test の両フェーズがそろっていないコンポーネントがある"
   }
+}
+
+run "online_recipe_runs_common_first" {
+  command = plan
 
   assert {
-    condition     = contains([for p in yamldecode(file("${path.root}/../../components/rhel10-baseline.yaml")).phases : p.name], "test")
-    error_message = "test フェーズがない"
-  }
-
-  assert {
-    condition     = length([for p in yamldecode(file("${path.root}/../../components/rhel10-baseline.yaml")).phases : p if p.name == "test"][0].steps) > 0
-    error_message = "test フェーズにステップがない"
+    condition     = join(",", local.online_components) == "common,java,online"
+    error_message = "オンラインのコンポーネントの構成か順序が想定と異なる"
   }
 }
 

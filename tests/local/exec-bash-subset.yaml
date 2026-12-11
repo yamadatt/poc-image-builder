@@ -1,4 +1,4 @@
-# ExecuteBash-only subset of components/rhel10-baseline.yaml, for running in a
+# ExecuteBash-only subset of components/common.yaml, for running in a
 # UBI 10 container (no systemd, no kernel sysctl writes).
 name: rhel10-baseline-execbash-subset
 description: ExecuteBash steps from rhel10-baseline that work without systemd
@@ -21,12 +21,12 @@ phases:
           commands:
             - mkdir -p /etc/ssh/sshd_config.d
             - |
-              cat > /etc/ssh/sshd_config.d/90-poc-baseline.conf <<'EOF'
+              cat > /etc/ssh/sshd_config.d/00-poc-baseline.conf <<'EOF'
               PermitRootLogin no
               MaxAuthTries 3
               X11Forwarding no
               EOF
-              chmod 0600 /etc/ssh/sshd_config.d/90-poc-baseline.conf
+              chmod 0600 /etc/ssh/sshd_config.d/00-poc-baseline.conf
 
   - name: test
     steps:
@@ -50,6 +50,6 @@ phases:
         onFailure: Abort
         inputs:
           commands:
-            - grep -qx 'PermitRootLogin no' /etc/ssh/sshd_config.d/90-poc-baseline.conf
-            - grep -qx 'MaxAuthTries 3' /etc/ssh/sshd_config.d/90-poc-baseline.conf
-            - grep -qx 'X11Forwarding no' /etc/ssh/sshd_config.d/90-poc-baseline.conf
+            - grep -qx 'PermitRootLogin no' /etc/ssh/sshd_config.d/00-poc-baseline.conf
+            - grep -qx 'MaxAuthTries 3' /etc/ssh/sshd_config.d/00-poc-baseline.conf
+            - grep -qx 'X11Forwarding no' /etc/ssh/sshd_config.d/00-poc-baseline.conf

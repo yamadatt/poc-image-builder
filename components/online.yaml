@@ -1,0 +1,30 @@
+# オンライン処理サーバのコンポーネント (AWSTOE document)
+# JBoss EAP は媒体の入手方法が決まってから追加する。
+name: online
+description: Apache HTTP Server の導入と、その検証
+
+schemaVersion: 1.0
+
+phases:
+  - name: build
+    steps:
+      - name: InstallHttpd
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - dnf install -y httpd
+            - systemctl enable httpd
+
+  - name: test
+    steps:
+      - name: VerifyHttpd
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - rpm -q httpd
+            - httpd -v | grep -q 'Apache/2\.4\.'
+            - apachectl configtest
+            - systemctl is-enabled httpd
+            - systemctl is-active httpd

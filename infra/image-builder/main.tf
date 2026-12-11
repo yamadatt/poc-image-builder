@@ -2,11 +2,13 @@
 #
 #   network        VPC、パブリックサブネット、IGW、セキュリティグループ
 #   iam            ビルド・テスト用インスタンスのロールとインスタンスプロファイル
-#   image_pipeline コンポーネント、レシピ、インフラ構成、配布設定、パイプライン
+#   online_pipeline  オンライン処理サーバ用のレシピ、インフラ構成、配布設定、パイプライン
+#
+# コンポーネントはサーバ種別をまたいで共有するので、このファイルで定義する。
 #
 # app-ec2 スタックが使うサブネットと SG の ID は、SSM パラメータストアに書き込む
 # （下の aws_ssm_parameter リソースを参照）。
-# AMI は app-ec2 がデータソース（タグ Project=rhel10-poc）で検索する。
+# AMI は app-ec2 がデータソース（タグ Project=rhel10-poc、Role=online）で検索する。
 
 module "network" {
   source = "./modules/network"
@@ -21,25 +23,58 @@ module "iam" {
   name_prefix = "rhel10-poc"
 }
 
-module "image_pipeline" {
+locals {
+  # components/<キー>.yaml を変更するたびに、そのコンポーネントの version を上げる。
+  # 使っているレシピの recipe_version も合わせて上げる。
+  components = {
+    common = {
+      version     = "1.0.0"
+      description = "Common OS configuration, packages and agents"
+    }
+    java = {
+      version     = "1.0.0"
+      description = "OpenJDK 21 and ADOT Java agent"
+    }
+    online = {
+      version     = "1.0.0"
+      description = "Apache HTTP Server for online servers"
+    }
+  }
+
+  # オンライン処理サーバのレシピに含めるコンポーネント（実行順）。
+  online_components = ["common", "java", "online"]
+}
+
+resource "aws_imagebuilder_component" "this" {
+  for_each = local.components
+
+  name                  = "rhel10-poc-${each.key}"
+  description           = each.value.description
+  platform              = "Linux"
+  version               = each.value.version
+  supported_os_versions = ["Red Hat Enterprise Linux 10"]
+  data                  = file("${path.root}/../../components/${each.key}.yaml")
+}
+
+module "online_pipeline" {
   source = "./modules/image_pipeline"
 
-  name_prefix = "rhel10-poc"
+  name_prefix = "rhel10-poc-online"
   region      = "ap-northeast-1"
 
-  # AWS Marketplace の RHEL 10（x86_64）AMI。時間課金（Hourly）、ap-northeast-1 のもの。
-  base_ami_id = "ami-08ea1f581767a0fc6"
+  # AWS Marketplace の RHEL 10.2（x86_64）AMI。時間課金（Hourly）、ap-northeast-1 のもの。
+  # マイナーバージョンは components/common.yaml でも固定しているので、変える場合は両方を直す。
+  base_ami_id = "ami-00e8676cfe0ef99fc"
 
-  # components/rhel10-baseline.yaml を変更するたびに、この値を上げる。
-  # 1.0.1: 1.0.0 のリソースは description が日本語のまま AWS に作られ、AMI 作成（CreateImage）が
-  # ASCII 以外の文字を拒否したため、英語の description で作り直す。
-  # 1.0.2: sshd の drop-in 名を 00-poc-baseline.conf に変更（RHEL 既定の 50-redhat.conf が
-  # X11Forwarding yes を設定しており、後に読まれる 90- では上書きできなかったため）。
-  # 1.0.3: レシピに systems_manager_agent（uninstall_after_build = false）を追加し、AMI に SSM エージェントを残す。
-  # 1.0.4: ベース AMI を RHEL 10.2（ami-00e8676cfe0ef99fc）から 10.3 GA（ami-08ea1f581767a0fc6）に変更。
-  image_version = "1.0.4"
+  recipe_version     = "1.0.0"
+  recipe_description = "RHEL 10 online server image"
+  component_arns     = [for name in local.online_components : aws_imagebuilder_component.this[name].arn]
 
-  component_document = file("${path.root}/../../components/rhel10-baseline.yaml")
+  # app-ec2 スタックはこのタグで AMI を検索する。
+  ami_tags = {
+    Project = "rhel10-poc"
+    Role    = "online"
+  }
 
   # 課金を抑えるため、小さいサイズにする。
   instance_type = "t3.medium"

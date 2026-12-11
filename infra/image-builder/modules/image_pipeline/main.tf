@@ -1,22 +1,19 @@
-# Image Builder のリソース: コンポーネント、レシピ、インフラ構成、配布設定、パイプライン。
-
-resource "aws_imagebuilder_component" "this" {
-  name                  = "${var.name_prefix}-baseline"
-  description           = "RHEL 10 OS configuration, package installation and verification"
-  platform              = "Linux"
-  version               = var.image_version
-  supported_os_versions = ["Red Hat Enterprise Linux 10"]
-  data                  = var.component_document
-}
+# Image Builder のリソース: レシピ、インフラ構成、配布設定、パイプライン。
+# コンポーネントは複数のパイプラインで共有するので、呼び出し側で作成して ARN を渡す。
 
 resource "aws_imagebuilder_image_recipe" "this" {
   name         = "${var.name_prefix}-recipe"
-  description  = "RHEL 10 base image with the baseline component applied"
-  version      = var.image_version
+  description  = var.recipe_description
+  version      = var.recipe_version
   parent_image = var.base_ami_id
 
-  component {
-    component_arn = aws_imagebuilder_component.this.arn
+  # 並べた順に実行される。
+  dynamic "component" {
+    for_each = var.component_arns
+
+    content {
+      component_arn = component.value
+    }
   }
 
   # false: ビルド中に Image Builder が入れた SSM エージェントを AMI に残す。
@@ -46,9 +43,7 @@ resource "aws_imagebuilder_distribution_configuration" "this" {
     ami_distribution_configuration {
       name = "${var.name_prefix}-{{ imagebuilder:buildDate }}"
 
-      ami_tags = {
-        Project = var.name_prefix
-      }
+      ami_tags = var.ami_tags
     }
   }
 }

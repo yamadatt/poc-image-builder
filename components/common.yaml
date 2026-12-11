@@ -1,16 +1,27 @@
-# RHEL 10 baseline component (AWSTOE document)
+# 全サーバ共通のコンポーネント (AWSTOE document)
 #
 # build phase : OS更新、パッケージ導入、OS設定を適用する（ビルド用インスタンス上で実行）
 # test phase  : 作成されたAMIから起動した新しいインスタンスで、設定が永続化されているかを検証する
 #
 # 検証は test フェーズで行う。各ステップは非0終了で失敗し、onFailure: Abort によりパイプラインを止める。
-name: rhel10-baseline
-description: RHEL 10 のOS設定・パッケージ導入と、その検証を行うPoC用コンポーネント
+name: common
+description: 全サーバ共通のOS設定・パッケージ・エージェント導入と、その検証
 schemaVersion: 1.0
 
 phases:
   - name: build
     steps:
+      # OS は 10.2 に固定する。固定しないと、UpdateOS や dnf が次のマイナーバージョンに上げる。
+      # 以降の dnf（他のコンポーネントを含む）も 10.2 のリポジトリを参照する。
+      - name: LockReleaseVersion
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - echo 10.2 > /etc/dnf/vars/releasever
+            - dnf clean all
+            - dnf makecache
+
       - name: UpdateOS
         action: UpdateOS
 
@@ -62,6 +73,31 @@ phases:
           commands:
             - systemctl enable chronyd
 
+      # 設定ファイルは起動時に配る想定なので、ここではインストールだけ行い、有効化しない。
+      # バージョンを固定し、AWS の公開鍵の指紋と署名を確認してから入れる。
+      - name: InstallCloudWatchAgent
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - |
+              set -euo pipefail
+              base=https://amazoncloudwatch-agent.s3.amazonaws.com
+              pkg=$base/redhat/amd64/1.300075.0b2061/amazon-cloudwatch-agent.rpm
+              work=$(mktemp -d)
+              cd "$work"
+              curl -sSfO "$pkg"
+              curl -sSfO "$pkg.sig"
+              curl -sSfO "$base/assets/amazon-cloudwatch-agent.gpg"
+              mkdir -m 700 gnupg
+              gpg --homedir "$work/gnupg" --import amazon-cloudwatch-agent.gpg
+              gpg --homedir "$work/gnupg" --with-colons --fingerprint |
+                grep -q '^fpr:::::::::937616F3450B7D806CBD9725D58167303B789C72:'
+              gpg --homedir "$work/gnupg" --verify amazon-cloudwatch-agent.rpm.sig amazon-cloudwatch-agent.rpm
+              dnf install -y ./amazon-cloudwatch-agent.rpm
+              cd /
+              rm -rf "$work"
+
   - name: test
     steps:
       - name: VerifyOsRelease
@@ -69,7 +105,8 @@ phases:
         onFailure: Abort
         inputs:
           commands:
-            - grep -q '^Red Hat Enterprise Linux release 10' /etc/redhat-release
+            - grep -q '^Red Hat Enterprise Linux release 10\.2 ' /etc/redhat-release
+            - test "$(cat /etc/dnf/vars/releasever)" = "10.2"
 
       - name: VerifyTimezone
         action: ExecuteBash
@@ -108,3 +145,10 @@ phases:
         inputs:
           commands:
             - systemctl is-enabled chronyd
+
+      - name: VerifyCloudWatchAgent
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - rpm -q amazon-cloudwatch-agent

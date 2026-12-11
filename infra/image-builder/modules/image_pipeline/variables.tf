@@ -13,14 +13,24 @@ variable "base_ami_id" {
   type        = string
 }
 
-variable "image_version" {
-  description = "コンポーネントとイメージレシピに付与するセマンティックバージョン。"
+variable "recipe_version" {
+  description = "イメージレシピに付与するセマンティックバージョン。"
   type        = string
 }
 
-variable "component_document" {
-  description = "AWSTOE コンポーネント YAML ドキュメントの内容。"
+variable "recipe_description" {
+  description = "イメージレシピの説明（ASCII のみ）。"
   type        = string
+}
+
+variable "component_arns" {
+  description = "レシピに含めるコンポーネントの ARN。並べた順に実行される。"
+  type        = list(string)
+}
+
+variable "ami_tags" {
+  description = "出力 AMI に付けるタグ。"
+  type        = map(string)
 }
 
 variable "instance_type" {

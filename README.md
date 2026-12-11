@@ -11,6 +11,7 @@ terraform apply          パイプライン実行            terraform apply
 ## 目次
 
 - [できる AMI](#できる-ami)
+- [どのファイルが何を入れるか](#どのファイルが何を入れるか)
 - [使い方](#使い方)
 - [後始末](#後始末)
 - [設定を変える](#設定を変える)
@@ -22,13 +23,48 @@ terraform apply          パイプライン実行            terraform apply
 
 | 項目 | 内容 |
 |---|---|
-| OS | RHEL 10（ベース AMI は 10.3）。ビルド時に `UpdateOS` で更新 |
+| 用途 | オンライン処理サーバ（`common` + `java` + `online` のコンポーネント） |
+| OS | RHEL 10.2 に固定。ビルド時に `UpdateOS` で 10.2 の範囲で更新 |
 | パッケージ | `chrony`、`jq`、`tmux` |
+| エージェント | CloudWatch Agent 1.300075.0b2061（未設定・未起動）、ADOT Java Agent 2.33.0（`/opt/aws/adot/`） |
+| Java | OpenJDK 21 |
+| Web サーバ | Apache HTTP Server 2.4（`httpd` を有効化） |
 | タイムゾーン | `Asia/Tokyo` |
 | sshd | `PermitRootLogin no`、`MaxAuthTries 3`、`X11Forwarding no` |
 | sysctl | `accept_redirects`、`send_redirects` を 0 |
 | サービス | `chronyd` を有効化 |
 | SSM エージェント | AMI に残す |
+
+## どのファイルが何を入れるか
+
+オンライン処理サーバの AMI は、次の3つのファイルを上から順に実行して作ります。
+
+### `components/common.yaml`（全サーバ共通）
+
+| インストールするもの | 内容 |
+|---|---|
+| OS の更新 | `UpdateOS` で RHEL 10.2 の範囲の最新にする（先に `releasever` を 10.2 に固定） |
+| `chrony`、`jq`、`tmux` | `dnf` で導入。`chronyd` は有効化する |
+| CloudWatch Agent 1.300075.0b2061 | AWS の配布元から取得し、署名を確認して導入。設定も有効化もしない |
+
+インストール以外に、タイムゾーン、sshd、sysctl の OS 設定もこのファイルで行います（値は[できる AMI](#できる-ami)を参照）。
+
+### `components/java.yaml`（Java を使うサーバ）
+
+| インストールするもの | 内容 |
+|---|---|
+| OpenJDK 21 | `java-21-openjdk-headless` を `dnf` で導入 |
+| ADOT Java Agent 2.33.0 | GitHub のリリースから JAR を取得し、ハッシュを確認して `/opt/aws/adot/` に置く。JVM への指定はしない |
+
+### `components/online.yaml`（オンライン処理サーバ）
+
+| インストールするもの | 内容 |
+|---|---|
+| Apache HTTP Server 2.4 | `httpd` を `dnf` で導入し、有効化する |
+
+SSM エージェントはコンポーネントではなく、レシピの `systems_manager_agent`（`infra/image-builder/modules/image_pipeline/main.tf`）で AMI に残します。
+
+JBoss EAP などの残りのミドルウェアは、まだ入れていません。
 
 ## 使い方
 
@@ -84,7 +120,7 @@ aws imagebuilder start-image-pipeline-execution --image-pipeline-arn "$ARN" \
   --region ap-northeast-1 --profile default
 ```
 
-状況を確認します。`AVAILABLE` になれば完成で、目安は約13分です。
+状況を確認します。`AVAILABLE` になれば完成で、目安は約12分です。
 
 ```bash
 aws imagebuilder list-image-pipeline-images --image-pipeline-arn "$ARN" \
@@ -94,7 +130,7 @@ aws imagebuilder list-image-pipeline-images --image-pipeline-arn "$ARN" \
 
 作成日時は UTC で表示されます（JST は9時間後）。
 
-AMI の名前は `rhel10-poc-<日時>`、タグは `Project=rhel10-poc` です。名前の日時も UTC です。
+AMI の名前は `rhel10-poc-online-<日時>`、タグは `Project=rhel10-poc` と `Role=online` です。名前の日時も UTC です。
 
 <details>
 <summary>ビルドが失敗した場合</summary>
@@ -102,7 +138,7 @@ AMI の名前は `rhel10-poc-<日時>`、タグは `Project=rhel10-poc` です�
 | 見るもの | 場所 |
 |---|---|
 | 失敗の理由 | `aws imagebuilder get-image --image-build-version-arn <ARN>` の `image.state.reason` |
-| コマンドの出力と各ステップの時間 | CloudWatch Logs の `/aws/imagebuilder/rhel10-poc-recipe` |
+| コマンドの出力と各ステップの時間 | CloudWatch Logs の `/aws/imagebuilder/rhel10-poc-online-recipe` |
 
 - test フェーズは AMI を作った後に実行されます。そのため、**失敗した回の AMI がアカウントに残ることがあります**（`Project` タグは付きません）。[後始末](#後始末)の手順で確認してください。
 - ビルド・テスト用インスタンスを残して調べたい場合は、`terminate_instance_on_failure = false` にして `apply` し直します。残っている間は課金されるので、調査後は終了させてください。
@@ -128,7 +164,7 @@ INSTANCE_ID=$(terraform output -raw instance_id)
 
 COMMAND_ID=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
   --document-name AWS-RunShellScript \
-  --parameters 'commands=["cat /etc/redhat-release","timedatectl show -p Timezone --value","rpm -q chrony jq tmux","sshd -T | grep -i -e permitrootlogin -e maxauthtries -e x11forwarding","systemctl is-active chronyd"]' \
+  --parameters 'commands=["cat /etc/redhat-release","timedatectl show -p Timezone --value","rpm -q chrony jq tmux amazon-cloudwatch-agent java-21-openjdk-headless httpd","java -version 2>&1","ls /opt/aws/adot","systemctl is-active httpd","sshd -T | grep -i -e permitrootlogin -e maxauthtries -e x11forwarding","systemctl is-active chronyd"]' \
   --region ap-northeast-1 --profile default \
   --query 'Command.CommandId' --output text)
 
@@ -174,7 +210,8 @@ cd ../image-builder && terraform destroy
 
 次のものは残ります。不要なら手動で削除してください。
 
-- CloudWatch Logs のロググループ `/aws/imagebuilder/rhel10-poc-recipe`
+- CloudWatch Logs のロググループ `/aws/imagebuilder/rhel10-poc-online-recipe`
+- コンポーネントを分ける前の構成で作ったもの（AMI `rhel10-poc-<日時>`、ロググループ `/aws/imagebuilder/rhel10-poc-recipe`）
 - Image Builder のイメージ（ビルドの実行結果）
 - state 用の S3 バケット
 
@@ -182,7 +219,9 @@ cd ../image-builder && terraform destroy
 
 ### 変更を反映する手順
 
-1. `components/`、ベース AMI、レシピの設定を変えたら、`infra/image-builder/main.tf` の `image_version` を上げます（例: `1.0.4` → `1.0.5`）。同じバージョンのままでは内容が更新されません。
+1. `infra/image-builder/main.tf` のバージョンを上げます（例: `1.0.0` → `1.0.1`）。同じバージョンのままでは内容が更新されません。
+   - `components/<名前>.yaml` を変えた場合: `local.components` のそのコンポーネントの `version` と、それを使うレシピの `recipe_version`
+   - ベース AMI やレシピの設定を変えた場合: `recipe_version`
 2. `image-builder` で `terraform apply` して、パイプラインを実行します。
 3. `app-ec2` で `terraform apply` すると、最新の AMI でインスタンスが作り直されます。
 
@@ -194,6 +233,7 @@ cd ../image-builder && terraform destroy
 | `systems_manager_agent { uninstall_after_build = false }` を消さない | AMI に SSM エージェントが残らず、EC2 に接続できなくなる |
 | sshd の drop-in は `00-` で始める | sshd は基本的に最初に読んだ値を使うので、先に読まれる RHEL 既定の `50-redhat.conf` の値が使われる |
 | AMI の検索条件と SSM パラメータ名は、両スタックで同じ値にする | `app-ec2` が AMI やサブネットを見つけられない |
+| 外部から取得するパッケージはバージョンを固定し、署名かハッシュを確認する | ビルドのたびに中身が変わる可能性がある |
 
 コメントと Terraform の変数の説明は日本語で問題ありません。
 
@@ -201,7 +241,9 @@ cd ../image-builder && terraform destroy
 
 ### ベース AMI を選ぶ
 
-`infra/image-builder/main.tf` の `base_ami_id` で指定します。現在は `ami-08ea1f581767a0fc6`（`RHEL-10.3.0_HVM_GA-20261123-x86_64-0-Hourly2-GP3`）です。AMI ID はリージョンごとに異なります。
+`infra/image-builder/main.tf` の `base_ami_id` で指定します。現在は `ami-00e8676cfe0ef99fc`（`RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3`）です。
+
+OS は 10.2 に固定しています。別のマイナーバージョンにする場合は、`base_ami_id` と、`components/common.yaml` の `releasever`（build と test）を合わせて直してください。AMI ID はリージョンごとに異なります。
 
 ```bash
 aws ec2 describe-images --region ap-northeast-1 --profile default --owners 309956199498 \
@@ -229,12 +271,12 @@ cd ../app-ec2 && terraform init -backend=false && terraform test
 [AWSTOE](https://docs.aws.amazon.com/imagebuilder/latest/userguide/toe-get-started.html) を使います。
 
 ```bash
-awstoe validate --documents components/rhel10-baseline.yaml
+awstoe validate --documents components/common.yaml,components/java.yaml,components/online.yaml
 ```
 
 ### コンポーネントの一部を実行
 
-`tests/local/exec-bash-subset.yaml` は、UBI 10 のコンテナで動く部分だけを抜き出したものです。
+`tests/local/exec-bash-subset.yaml` は、`components/common.yaml` のうち UBI 10 のコンテナで動く部分だけを抜き出したものです。`java.yaml` と `online.yaml` は含みません。
 
 ```bash
 docker run --rm \
@@ -251,13 +293,16 @@ docker run --rm \
 ### ディレクトリ
 
 ```
-components/rhel10-baseline.yaml   AWSTOE コンポーネント（build: 設定適用 / test: 検証）
+components/                       AWSTOE コンポーネント（build: 導入・設定 / test: 検証）
+  common.yaml                     全サーバ共通
+  java.yaml                       Java を使うサーバ（オンライン、バッチ）
+  online.yaml                     オンライン処理サーバ
 infra/
   image-builder/                  スタック1: AMI を作る
     modules/
       network/                    VPC、パブリックサブネット、IGW、ルートテーブル、SG
       iam/                        ビルド用インスタンスのロールとプロファイル
-      image_pipeline/             コンポーネント、レシピ、インフラ構成、配布、パイプライン
+      image_pipeline/             レシピ、インフラ構成、配布、パイプライン
     tests/                        terraform test
   app-ec2/                        スタック2: AMI から EC2 を起動する
     tests/                        terraform test
@@ -279,7 +324,7 @@ tests/local/                      コンテナで動かす用の、コンポー�
 
 | 値 | 渡し方 |
 |---|---|
-| AMI | `app-ec2` が `data "aws_ami"` で検索する。自アカウントの AMI で、タグ `Project=rhel10-poc` と名前 `rhel10-poc-*` を持つ最新のもの |
+| AMI | `app-ec2` が `data "aws_ami"` で検索する。自アカウントの AMI で、タグ `Project=rhel10-poc`・`Role=online` と名前 `rhel10-poc-online-*` を持つ最新のもの |
 | サブネット | SSM パラメータ `/rhel10-poc/network/subnet-id` |
 | セキュリティグループ | SSM パラメータ `/rhel10-poc/network/security-group-id` |
 
