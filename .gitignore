@@ -1,0 +1,17 @@
+# Terraform (applies to every stack under infra/)
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+**/crash.log
+**/terraform.tfvars
+
+# Local
+.DS_Store
+
+# Notes and article drafts (kept locally only)
+articles/
+claudedocs/
+
+# macOS metadata files
+._*

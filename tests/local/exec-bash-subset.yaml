@@ -1,0 +1,55 @@
+# ExecuteBash-only subset of components/rhel10-baseline.yaml, for running in a
+# UBI 10 container (no systemd, no kernel sysctl writes).
+name: rhel10-baseline-execbash-subset
+description: ExecuteBash steps from rhel10-baseline that work without systemd
+schemaVersion: 1.0
+
+phases:
+  - name: build
+    steps:
+      - name: InstallPackages
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - dnf install -y jq   # chrony, tmux are not in UBI 10 repos
+
+      - name: ConfigureSshd
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - mkdir -p /etc/ssh/sshd_config.d
+            - |
+              cat > /etc/ssh/sshd_config.d/90-poc-baseline.conf <<'EOF'
+              PermitRootLogin no
+              MaxAuthTries 3
+              X11Forwarding no
+              EOF
+              chmod 0600 /etc/ssh/sshd_config.d/90-poc-baseline.conf
+
+  - name: test
+    steps:
+      - name: VerifyOsRelease
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - cat /etc/redhat-release
+            - grep -q 'release 10' /etc/redhat-release
+
+      - name: VerifyPackages
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - rpm -q jq
+
+      - name: VerifySshdConfigFile
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - grep -qx 'PermitRootLogin no' /etc/ssh/sshd_config.d/90-poc-baseline.conf
+            - grep -qx 'MaxAuthTries 3' /etc/ssh/sshd_config.d/90-poc-baseline.conf
+            - grep -qx 'X11Forwarding no' /etc/ssh/sshd_config.d/90-poc-baseline.conf

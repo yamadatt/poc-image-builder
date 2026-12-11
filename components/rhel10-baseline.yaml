@@ -1,0 +1,110 @@
+# RHEL 10 baseline component (AWSTOE document)
+#
+# build phase : OS更新、パッケージ導入、OS設定を適用する（ビルド用インスタンス上で実行）
+# test phase  : 作成されたAMIから起動した新しいインスタンスで、設定が永続化されているかを検証する
+#
+# 検証は test フェーズで行う。各ステップは非0終了で失敗し、onFailure: Abort によりパイプラインを止める。
+name: rhel10-baseline
+description: RHEL 10 のOS設定・パッケージ導入と、その検証を行うPoC用コンポーネント
+schemaVersion: 1.0
+
+phases:
+  - name: build
+    steps:
+      - name: UpdateOS
+        action: UpdateOS
+
+      - name: InstallPackages
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - dnf install -y chrony jq tmux
+
+      - name: SetTimezone
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - timedatectl set-timezone Asia/Tokyo
+
+      - name: ConfigureSshd
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - |
+              # sshd は drop-in を名前順に読み、同じ項目は最初の値が有効になる。
+              # RHEL 既定の 50-redhat.conf（X11Forwarding yes）より先に読まれるよう 00- を付ける。
+              cat > /etc/ssh/sshd_config.d/00-poc-baseline.conf <<'EOF'
+              PermitRootLogin no
+              MaxAuthTries 3
+              X11Forwarding no
+              EOF
+              chmod 0600 /etc/ssh/sshd_config.d/00-poc-baseline.conf
+
+      - name: ConfigureSysctl
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - |
+              cat > /etc/sysctl.d/90-poc-baseline.conf <<'EOF'
+              net.ipv4.conf.all.accept_redirects = 0
+              net.ipv4.conf.all.send_redirects = 0
+              EOF
+              sysctl --system
+
+      - name: EnableChrony
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - systemctl enable chronyd
+
+  - name: test
+    steps:
+      - name: VerifyOsRelease
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - grep -q '^Red Hat Enterprise Linux release 10' /etc/redhat-release
+
+      - name: VerifyTimezone
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - test "$(timedatectl show -p Timezone --value)" = "Asia/Tokyo"
+
+      - name: VerifyPackages
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - rpm -q chrony jq tmux
+
+      - name: VerifySshdSettings
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - test "$(sshd -T | awk '$1 == "permitrootlogin" {print $2}')" = "no"
+            - test "$(sshd -T | awk '$1 == "maxauthtries" {print $2}')" = "3"
+            - test "$(sshd -T | awk '$1 == "x11forwarding" {print $2}')" = "no"
+
+      - name: VerifySysctlSettings
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - test "$(sysctl -n net.ipv4.conf.all.accept_redirects)" = "0"
+            - test "$(sysctl -n net.ipv4.conf.all.send_redirects)" = "0"
+
+      - name: VerifyChronyEnabled
+        action: ExecuteBash
+        onFailure: Abort
+        inputs:
+          commands:
+            - systemctl is-enabled chronyd
