@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.10.0"
 
   # state は、Terraform の外で作成した PoC 専用バケットに保存する。
   # use_lockfile は、DynamoDB の代わりに S3 のロックファイルを使う（Terraform 1.10 以降）。
