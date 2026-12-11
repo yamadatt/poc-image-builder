@@ -15,3 +15,6 @@ claudedocs/
 
 # macOS metadata files
 ._*
+
+# state bucket name (contains the account ID)
+infra/backend.hcl
