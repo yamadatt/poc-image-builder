@@ -21,7 +21,6 @@ AMI に入るもの:
 ```
 components/rhel10-baseline.yaml     AWSTOE コンポーネント（build: 設定適用 / test: 検証）
 infra/
-  backend.hcl.example               state 用バケット名の見本
   image-builder/                    スタック1: AMI を作る
     versions.tf / main.tf / outputs.tf
     modules/
@@ -71,7 +70,7 @@ Image Builder のビルドは、パイプラインが一時的に EC2 を起動�
 
 state は S3 に保存します。バケットは Terraform の管理外なので、`terraform init` の前に作ってください。
 
-バケット名は全世界で一意である必要があります。バケット名はリポジトリに入れず、`infra/backend.hcl`（git の管理外）に書きます。
+バケット名は全世界で一意である必要があります。**両スタックの `versions.tf` の `bucket` を、自分で作るバケット名に書き換えてください。** アカウント ID などは名前に入れないでください。
 
 ```bash
 BUCKET=<自分のバケット名>
@@ -85,18 +84,11 @@ aws s3api put-public-access-block --bucket "$BUCKET" --profile default \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 ```
 
-作ったバケット名を、`infra/backend.hcl` に書きます。
-
-```bash
-cp infra/backend.hcl.example infra/backend.hcl
-# infra/backend.hcl の bucket を、作ったバケット名に書き換える
-```
-
 ### 1. image-builder: AMI を作る
 
 ```bash
 cd infra/image-builder
-terraform init -backend-config=../backend.hcl
+terraform init
 terraform plan
 terraform apply
 ```
@@ -144,7 +136,7 @@ AMI が1つできてから実行してください。AMI がないと `data "aws
 
 ```bash
 cd infra/app-ec2
-terraform init -backend-config=../backend.hcl
+terraform init
 terraform plan
 terraform apply
 ```

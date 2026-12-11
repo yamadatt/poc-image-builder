@@ -1,2 +1,0 @@
-# コピーして infra/backend.hcl を作り、自分の state 用バケット名を書く。
-bucket = "your-tfstate-bucket-name"
