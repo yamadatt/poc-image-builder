@@ -64,7 +64,8 @@ terraform apply          パイプライン実行            terraform apply
 
 SSM エージェントはコンポーネントではなく、レシピの `systems_manager_agent`（`infra/image-builder/modules/image_pipeline/main.tf`）で AMI に残します。
 
-JBoss EAP などの残りのミドルウェアは、まだ入れていません。
+**別途ライセンスの購入が必要な製品は導入していません。** JBoss EAP、HULFT、JobCenter などの商用製品は入れていません。
+ただし、OS の RHEL は有償です。この PoC では時間課金の AMI を使うので、料金は EC2 の利用料に含まれます（[料金](#料金)）。
 
 ## 使い方
 
